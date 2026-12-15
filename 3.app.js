@@ -2,9 +2,8 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const APP_VERSION = '1.2.7';
-  const APP_REVISION = 9;
-  const APP_BUILD_ID = 'r9-no-maintenance-pages-notify-icon-20261118';
+  const APP_VERSION = '1.2.8';
+  const APP_BUILD_ID = 'v1.2.8-multi-data-session-controls-20261215';
   const PATTERN_KEYS = ['sales_to_generic','generic_to_sales','sales_to_effect','effect_to_sales','generic_to_effect','effect_to_generic'];
   const config = window.APP_CONFIG || {};
   const ui = {};
@@ -19,7 +18,8 @@
   let selectedBookmarkKeys = new Set();
   let bookmarkSelectionInitialized = false;
   let uploadedDataFiles = [];
-  let selectedUploadedFileKey = '';
+  let loadedDataSets = [];
+  let deleteTargetDataSetIds = new Set();
   let pendingUpdateMeta = null;
   let pendingUpdateRegistration = null;
   let lastNotifiedBuild = '';
@@ -37,9 +37,9 @@
     [
       'loginScreen','workspace','loginForm','commonPassword','loginError','passwordSetupNotice','privacyConsent','termsConsent',
       'modeScreen','menuScreen','quizFrameWrap','flashFrameWrap','quizFrame','flashFrame',
-      'sharedDataInput','dataFilesInput','uploadedFilesList','selectedFileStatus','loadDataBtn','loadStatus','clearInputDataBtn','patternList','modeBadge','startModeBtn','flashcardOnlySetting',
+      'sharedDataInput','dataFilesInput','uploadedFilesList','selectedFileStatus','loadDataBtn','loadStatus','dataSourceStatus','loadedDataSetsList','deleteSelectedDataSetsBtn','clearInputDataBtn','patternList','modeBadge','startModeBtn','flashcardOnlySetting',
       'bookmarkedOnly','bookmarkList','bookmarkCount','wrongList','wrongCount','historyList','usageText',
-      'installBtn','loginInstallBtn','installDialog','installDialogTitle','installDialogText','installDialogClose','updateBtn','updateHelp','notificationPermissionBtn','resumeModeBtn',
+      'installBtn','loginInstallBtn','installDialog','installDialogTitle','installDialogText','installDialogClose','updateBtn','updateHelp','notificationPermissionBtn','resumeModeBtn','resumeModeInfo','clearPausedSessionBtn',
       'updateNoticeDialog','updateNoticeTitle','updateNoticeBody','updateNoticeLater','updateNoticeApply',
       'quizOrderMode','quizRangeMode','quizRangeInput','medicineRangeSetting','modeSettingsTitle','modeSettingsDescription','quizOrderLabel','quizRangeLabel','quizRangeHelp',
       'quizBookmarkedOnly','quizBookmarkOnlySetting','quizBookmarkSelection','quizBookmarkSelectionCount','quizBookmarkOptions',
@@ -92,6 +92,7 @@
   function persistSettings() {
     const settings = {
       dataText: ui.sharedDataInput.value,
+      dataSets: loadedDataSets.map(set => ({ ...set })),
       patterns: selectedPatterns(),
       bookmarkedOnly: ui.bookmarkedOnly.checked,
       flashcardQuizWrongsOnly: ui.flashcardQuizWrongsOnly.checked,
@@ -214,17 +215,6 @@
       setScreen('mode');
     }
   }
-  function navigateBack(fallbackPage = 'mode', fallbackMode = null) {
-    const state = history.state;
-    if (state && state.app === ROUTE_MARKER && history.length > 1) {
-      history.back();
-      return;
-    }
-    const fallback = { app: ROUTE_MARKER, page: fallbackPage };
-    if (fallbackMode) fallback.mode = fallbackMode;
-    history.replaceState(fallback, '', location.href);
-    restoreRoute(fallback);
-  }
   function setScreen(screen) {
     [ui.modeScreen, ui.menuScreen, ui.quizFrameWrap, ui.flashFrameWrap].forEach(el => el.classList.remove('active'));
     if (screen === 'mode') ui.modeScreen.classList.add('active');
@@ -264,7 +254,18 @@
   }
   function updateDataStatus() {
     const count = parseRows(ui.sharedDataInput.value).length;
-    ui.loadStatus.textContent = count ? `${count}件のデータを入力済み（重複除外後）` : '未読み込み';
+    const activeSets = loadedDataSets.filter(set => set.selected);
+    if (count) {
+      ui.loadStatus.textContent = `${count}件のデータを入力済み（重複除外後）`;
+      ui.loadStatus.classList.add('hasData');
+      ui.dataSourceStatus.textContent = `取り込み元：${activeSets.map(set => set.fileName).join('、') || '手入力・旧データ'}`;
+    } else {
+      ui.loadStatus.textContent = '未読み込み';
+      ui.loadStatus.classList.remove('hasData');
+      ui.dataSourceStatus.textContent = loadedDataSets.length
+        ? '取り込み元：使用対象として選択されたデータがありません。'
+        : '取り込み元：なし';
+    }
   }
 
   function fileIdentity(file) { return `${file.name}::${file.size}::${file.lastModified}`; }
@@ -278,28 +279,102 @@
     host.replaceChildren();
     if (!uploadedDataFiles.length) {
       const empty = document.createElement('div'); empty.className = 'muted';
-      empty.textContent = 'ファイルはまだ追加されていません。'; host.appendChild(empty);
+      empty.textContent = '追加された候補ファイルはありません。';
+      host.appendChild(empty);
     }
     uploadedDataFiles.forEach((entry, index) => {
       const row = document.createElement('div'); row.className = 'uploadedFileRow';
       const label = document.createElement('label');
-      const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'uploadedDataFile';
-      radio.checked = entry.key === selectedUploadedFileKey;
-      radio.addEventListener('change', () => { selectedUploadedFileKey = entry.key; renderUploadedFiles(); });
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox'; checkbox.checked = !!entry.selected;
+      checkbox.addEventListener('change', () => {
+        entry.selected = checkbox.checked;
+        renderUploadedFiles();
+      });
       const text = document.createElement('span');
       const name = document.createElement('strong'); name.textContent = entry.file.name;
-      const detail = document.createElement('small'); detail.textContent = `${formatFileSize(entry.file.size)}｜追加 ${index + 1}件目`;
-      text.append(name, detail); label.append(radio, text);
+      const detail = document.createElement('small'); detail.textContent = `${formatFileSize(entry.file.size)}｜候補 ${index + 1}`;
+      text.append(name, detail); label.append(checkbox, text);
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn secondary';
-      remove.textContent = '除外'; remove.setAttribute('aria-label', `${entry.file.name}を候補から除外`);
+      remove.textContent = '候補から除外'; remove.setAttribute('aria-label', `${entry.file.name}を候補から除外`);
       remove.addEventListener('click', () => {
-            uploadedDataFiles = uploadedDataFiles.filter(item => item.key !== entry.key);
-        if (selectedUploadedFileKey === entry.key) selectedUploadedFileKey = uploadedDataFiles[0]?.key || '';
+        uploadedDataFiles = uploadedDataFiles.filter(item => item.key !== entry.key);
         renderUploadedFiles();
       });
       row.append(label, remove); host.appendChild(row);
     });
-    ui.loadDataBtn.disabled = !uploadedDataFiles.some(entry => entry.key === selectedUploadedFileKey);
+    const selectedCount = uploadedDataFiles.filter(entry => entry.selected).length;
+    ui.loadDataBtn.disabled = selectedCount === 0;
+    ui.loadDataBtn.textContent = selectedCount ? `チェックしたファイルを読み込む（${selectedCount}件）` : 'チェックしたファイルを読み込む';
+  }
+
+  function renderLoadedDataSets() {
+    const host = ui.loadedDataSetsList;
+    host.replaceChildren();
+    if (!loadedDataSets.length) {
+      const empty = document.createElement('div'); empty.className = 'muted';
+      empty.textContent = '入力済みデータはありません。';
+      host.appendChild(empty);
+    }
+    loadedDataSets.forEach(set => {
+      const row = document.createElement('div'); row.className = 'uploadedFileRow loadedDataSetRow';
+      const useLabel = document.createElement('label');
+      const use = document.createElement('input');
+      use.type = 'checkbox'; use.checked = !!set.selected;
+      use.setAttribute('aria-label', `${set.fileName}を出題に使用`);
+      use.addEventListener('change', () => {
+        set.selected = use.checked;
+        rebuildActiveData();
+      });
+      const details = document.createElement('span');
+      const name = document.createElement('strong'); name.textContent = set.fileName || 'ファイル名不明';
+      const detail = document.createElement('small');
+      detail.textContent = `${Number(set.count || parseRows(set.dataText).length)}件（ファイル内・重複除外後）`;
+      details.append(name, detail); useLabel.append(use, details);
+      const deleteLabel = document.createElement('label'); deleteLabel.className = 'deleteDataSetToggle';
+      const deleteBox = document.createElement('input'); deleteBox.type = 'checkbox';
+      deleteBox.checked = deleteTargetDataSetIds.has(set.id);
+      deleteBox.addEventListener('change', () => {
+        if (deleteBox.checked) deleteTargetDataSetIds.add(set.id);
+        else deleteTargetDataSetIds.delete(set.id);
+        updateDeleteDataSetButton();
+      });
+      const deleteText = document.createElement('small'); deleteText.textContent = '削除対象';
+      deleteLabel.append(deleteBox, deleteText);
+      row.append(useLabel, deleteLabel);
+      host.appendChild(row);
+    });
+    updateDeleteDataSetButton();
+  }
+
+  function updateDeleteDataSetButton() {
+    const existing = [...deleteTargetDataSetIds].filter(id => loadedDataSets.some(set => set.id === id));
+    deleteTargetDataSetIds = new Set(existing);
+    ui.deleteSelectedDataSetsBtn.disabled = existing.length === 0;
+    ui.deleteSelectedDataSetsBtn.textContent = existing.length
+      ? `選択した入力データを削除（${existing.length}件）`
+      : '選択した入力データを削除';
+  }
+
+  function rowsToCsv(rows) {
+    if (!window.MedicineCsvReader?.stringifyRows) throw new Error('CSV出力機能を読み込めませんでした。ページを再読み込みしてください。');
+    return window.MedicineCsvReader.stringifyRows(rows, 3);
+  }
+  function buildMergedActiveData() {
+    const merged = new Map();
+    loadedDataSets.filter(set => set.selected).forEach(set => {
+      parseRows(set.dataText).forEach(item => {
+        const key = JSON.stringify(item);
+        if (!merged.has(key)) merged.set(key, [item.salesName, item.genericName, item.effect]);
+      });
+    });
+    return rowsToCsv([...merged.values()]);
+  }
+  function rebuildActiveData() {
+    ui.sharedDataInput.value = buildMergedActiveData();
+    setSetupInFrames();
+    renderLoadedDataSets();
+    updateDataStatus();
   }
   async function readTextFile(file) {
     if (typeof file.text === 'function') return file.text();
@@ -310,55 +385,88 @@
       reader.readAsText(file, 'UTF-8');
     });
   }
-  function rowsToCsv(rows) {
-    if (!window.MedicineCsvReader?.stringifyRows) throw new Error('CSV出力機能を読み込めませんでした。ページを再読み込みしてください。');
-    return window.MedicineCsvReader.stringifyRows(rows, 3);
-  }
-  function commitImportedData(contents, fileName, count) {
-    ui.sharedDataInput.value = contents;
-    setSetupInFrames();
-    ui.selectedFileStatus.textContent = `「${fileName}」から${count}件を読み込みました。`;
-    updateDataStatus();
+  async function parseUploadedDataFile(entry) {
+    const ext = entry.file.name.toLowerCase().split('.').pop();
+    let contents = '';
+    let statusMessage = '';
+    if (ext === 'csv') {
+      // CSVの1行目は項目名として必ず読み飛ばす。
+      const records = parseCsvRecords(await readTextFile(entry.file));
+      contents = rowsToCsv(records.slice(1));
+    } else if (ext === 'xlsx') {
+      if (!window.XlsxReader?.readFirstWorksheetAsRows) throw new Error('XLSX読み込み機能を読み込めませんでした。ページを再読み込みしてください。');
+      const matrix = await window.XlsxReader.readFirstWorksheetAsRows(await entry.file.arrayBuffer());
+      // CSVと同様に、ワークシートの1行目は見出しとして除外します。
+      contents = rowsToCsv(matrix.slice(1));
+    } else if (ext === 'pdf') {
+      if (!window.PdfTableReader?.readAllTablesAsRows) throw new Error('PDF読み込み機能を読み込めませんでした。ページを再読み込みしてください。');
+      const result = await window.PdfTableReader.readAllTablesAsRows(await entry.file.arrayBuffer());
+      contents = rowsToCsv(result.rows);
+      const count = parseRows(contents).length;
+      if (!count) throw new Error('PDFの全ページから有効な3列データを検出できませんでした。');
+      const skipped = result.skippedRows ? ` 不完全な行${result.skippedRows}件を除外しました。` : '';
+      statusMessage = `PDF全${result.pages}ページを走査し、${result.tablePages}ページから${count}件を検出しました。${skipped}`;
+    } else {
+      throw new Error('読み込めるファイルは .csv・.xlsx・.pdf 形式です。');
+    }
+    const count = parseRows(contents).length;
+    if (!count) throw new Error('有効な3列データが見つかりません。A列＝販売名、B列＝一般名、C列＝薬効の順に入力されているか確認してください。');
+    return { contents, count, statusMessage };
   }
   async function importSelectedDataFile() {
-    const entry = uploadedDataFiles.find(item => item.key === selectedUploadedFileKey);
-    if (!entry) { alert('読み込むファイルを選択してください。'); return; }
-    ui.loadDataBtn.disabled = true; ui.loadDataBtn.textContent = '読み込み中…';
-    try {
-      const ext = entry.file.name.toLowerCase().split('.').pop();
-      let contents = '';
-      if (ext === 'csv') {
-        // CSVの1行目は項目名として必ず読み飛ばす。
-        const records = parseCsvRecords(await readTextFile(entry.file));
-        contents = rowsToCsv(records.slice(1));
-      } else if (ext === 'xlsx') {
-        if (!window.XlsxReader?.readFirstWorksheetAsRows) throw new Error('XLSX読み込み機能を読み込めませんでした。ページを再読み込みしてください。');
-        const matrix = await window.XlsxReader.readFirstWorksheetAsRows(await entry.file.arrayBuffer());
-        contents = rowsToCsv(matrix);
-      } else if (ext === 'pdf') {
-        if (!window.PdfTableReader?.readAllTablesAsRows) throw new Error('PDF読み込み機能を読み込めませんでした。ページを再読み込みしてください。');
-        const result = await window.PdfTableReader.readAllTablesAsRows(await entry.file.arrayBuffer());
-        contents = rowsToCsv(result.rows);
-        const count = parseRows(contents).length;
-        if (!count) throw new Error('PDFの全ページから有効な3列データを検出できませんでした。');
-        commitImportedData(contents, entry.file.name, count);
-        const skipped = result.skippedRows ? ` 不完全な行${result.skippedRows}件を除外しました。` : '';
-        ui.selectedFileStatus.textContent = `PDF全${result.pages}ページを走査し、${result.tablePages}ページから${count}件を読み込みました。${skipped} 先頭行に列名がない形式も対応しています。`;
-        return;
-      } else {
-        throw new Error('読み込めるファイルは .csv・.xlsx・.pdf 形式です。');
+    const selected = uploadedDataFiles.filter(entry => entry.selected);
+    if (!selected.length) { alert('読み込むファイルにチェックを入れてください。'); return; }
+    ui.loadDataBtn.disabled = true;
+    ui.loadDataBtn.textContent = '読み込み中…';
+    const importedNames = [];
+    const errors = [];
+    const notices = [];
+    for (const entry of selected) {
+      try {
+        const alreadyImported = loadedDataSets.some(set => set.sourceKey === entry.key);
+        if (alreadyImported) {
+          importedNames.push(`${entry.file.name}（既に入力済み）`);
+          uploadedDataFiles = uploadedDataFiles.filter(item => item.key !== entry.key);
+          continue;
+        }
+        const result = await parseUploadedDataFile(entry);
+        const id = `dataset-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        loadedDataSets.push({
+          id, sourceKey: entry.key, fileName: entry.file.name,
+          dataText: result.contents, count: result.count, selected: true,
+          importedAt: new Date().toISOString()
+        });
+        importedNames.push(`${entry.file.name}（${result.count}件）`);
+        if (result.statusMessage) notices.push(`${entry.file.name}：${result.statusMessage}`);
+        uploadedDataFiles = uploadedDataFiles.filter(item => item.key !== entry.key);
+      } catch (error) {
+        console.error(`Data import failed (${entry.file.name}):`, error);
+        errors.push(`${entry.file.name}：${error.message}`);
       }
-      const count = parseRows(contents).length;
-      if (!count) throw new Error('有効な3列データが見つかりません。A列＝販売名、B列＝一般名、C列＝薬効の順に入力されているか確認してください。');
-      commitImportedData(contents, entry.file.name, count);
-    } catch (error) {
-      console.error('Data import failed:', error);
-      ui.selectedFileStatus.textContent = `読み込み失敗：${error.message}`;
-      alert(`ファイルを読み込めませんでした。\n${error.message}`);
-    } finally {
-      ui.loadDataBtn.textContent = '選択したファイルを読み込む';
-      renderUploadedFiles();
     }
+    if (importedNames.length) {
+      rebuildActiveData();
+      ui.selectedFileStatus.textContent =
+        `取り込み結果：${importedNames.join('、')}` +
+        (notices.length ? `｜${notices.join('｜')}` : '') +
+        (errors.length ? `｜失敗：${errors.join('｜')}` : '');
+    } else if (errors.length) {
+      ui.selectedFileStatus.textContent = `読み込み失敗：${errors.join('｜')}`;
+      alert(`ファイルを読み込めませんでした。\n${errors.join('\n')}`);
+    }
+    renderUploadedFiles();
+    renderLoadedDataSets();
+  }
+  function deleteSelectedDataSets() {
+    const targets = loadedDataSets.filter(set => deleteTargetDataSetIds.has(set.id));
+    if (!targets.length) return;
+    const names = targets.map(set => set.fileName).join('、');
+    if (!confirm(`次の入力済みデータを削除しますか？\n${names}\nこの操作は学習履歴・誤答・ブックマークを削除しません。`)) return;
+    const removed = new Set(targets.map(set => set.id));
+    loadedDataSets = loadedDataSets.filter(set => !removed.has(set.id));
+    deleteTargetDataSetIds.clear();
+    rebuildActiveData();
+    ui.selectedFileStatus.textContent = `入力済みデータを削除しました：${names}`;
   }
   function currentBookmarks() {
     try { return framesReady.flash && ui.flashFrame.contentWindow.appBridge ? ui.flashFrame.contentWindow.appBridge.getBookmarks() : []; }
@@ -418,6 +526,27 @@
     const canResume = !!info?.available && info.status === 'paused';
     ui.resumeModeBtn.hidden = !canResume;
     ui.resumeModeBtn.textContent = selectedMode === 'quiz' ? '中断したクイズを再開' : '中断した暗記カードを再開';
+    ui.resumeModeInfo.hidden = !canResume || !info.summary;
+    ui.resumeModeInfo.textContent = canResume ? (info.summary || '') : '';
+    ui.clearPausedSessionBtn.hidden = !canResume;
+  }
+  function clearPausedSession() {
+    if (!selectedMode) return;
+    const bridge = getModeBridge(selectedMode);
+    if (!bridge?.clearSavedSession) {
+      alert('中断データを読み込めません。ページを再読み込みしてください。');
+      return;
+    }
+    const label = selectedMode === 'quiz' ? 'クイズ' : '暗記カード';
+    if (!confirm(`保存されている${label}の中断データを削除しますか？学習履歴・誤答・ブックマークは削除されません。`)) return;
+    try {
+      bridge.clearSavedSession();
+      refreshSessionControls();
+      ui.selectedFileStatus.textContent = `${label}の中断データを削除しました。`;
+    } catch (error) {
+      console.error('Paused session deletion failed:', error);
+      alert(`中断データを削除できませんでした：${error.message || '不明なエラー'}`);
+    }
   }
   function resumeSelectedSession() {
     if (!selectedMode) return;
@@ -615,7 +744,36 @@
   }
   function initializeWorkspace(initialRoute = null) {
     const saved = window.AppDB.getSettings();
-    ui.sharedDataInput.value = saved.dataText || '';
+    if (Array.isArray(saved.dataSets)) {
+      loadedDataSets = saved.dataSets
+        .filter(set => set && typeof set.dataText === 'string' && parseRows(set.dataText).length)
+        .map((set, index) => ({
+          id: String(set.id || `dataset-restored-${index}`),
+          sourceKey: String(set.sourceKey || ''),
+          fileName: String(set.fileName || 'ファイル名不明'),
+          dataText: set.dataText,
+          count: Number(set.count) || parseRows(set.dataText).length,
+          selected: set.selected !== false,
+          importedAt: String(set.importedAt || '')
+        }));
+      ui.sharedDataInput.value = buildMergedActiveData();
+    } else {
+      // v1.2.7以前の単一データセットを、元ファイル名が不明な移行データとして保持します。
+      const legacyDataText = String(saved.dataText || '');
+      ui.sharedDataInput.value = legacyDataText;
+      if (parseRows(legacyDataText).length) {
+        loadedDataSets = [{
+          id: 'legacy-imported-data',
+          sourceKey: 'legacy-imported-data',
+          fileName: 'ファイル名不明（旧版から引き継ぎ）',
+          dataText: legacyDataText,
+          count: parseRows(legacyDataText).length,
+          selected: true,
+          importedAt: ''
+        }];
+      }
+    }
+    renderLoadedDataSets();
     if (Array.isArray(saved.patterns)) {
       ui.patternList.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = saved.patterns.includes(cb.value));
     }
@@ -667,7 +825,7 @@
     const payload = await response.json();
     const version = String(payload.version || '').trim();
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('公開版番号が不正です。');
-    const revision = Number.isSafeInteger(Number(payload.revision)) && Number(payload.revision) >= 1 ? Number(payload.revision) : 1;
+    const revision = Number.isSafeInteger(Number(payload.revision)) && Number(payload.revision) >= 1 ? Number(payload.revision) : 0;
     const buildId = String(payload.buildId || '');
     const notesSource = payload.releaseNotes ?? payload.changes ?? [];
     const releaseNotes = Array.isArray(notesSource)
@@ -678,17 +836,17 @@
 
   function describeBuild(meta) {
     const supplement = meta.buildId && meta.buildId !== APP_BUILD_ID ? '・追加更新' : '';
-    return `v${meta.version}（revision ${meta.revision}${supplement}）`;
+    return meta.revision ? `v${meta.version}（revision ${meta.revision}${supplement}）` : `v${meta.version}${supplement ? '（追加更新）' : ''}`;
   }
   function isNewerBuild(meta) {
     const versionOrder = compareVersions(meta.version, APP_VERSION);
-    const revisionOrder = versionOrder === 0 ? Math.sign(meta.revision - APP_REVISION) : 0;
+    const revisionOrder = versionOrder === 0 ? Math.sign(meta.revision || 0) : 0;
     if (versionOrder > 0 || (versionOrder === 0 && revisionOrder > 0)) return true;
     return versionOrder === 0 && revisionOrder === 0 && !!meta.buildId && meta.buildId !== APP_BUILD_ID;
   }
   function showUpdateNotice(meta, isUpdate) {
     pendingUpdateMeta = isUpdate ? meta : null;
-    const installed = `端末側：v${APP_VERSION}（revision ${APP_REVISION}）`;
+    const installed = `端末側：v${APP_VERSION}`;
     const published = `公開版：${meta.buildLabel || describeBuild(meta)}`;
     ui.updateNoticeTitle.textContent = isUpdate ? '更新があります' : '更新確認結果';
     ui.updateNoticeBody.replaceChildren();
@@ -716,7 +874,7 @@
   }
   async function announceUpdate(meta, registration) {
     if (!isNewerBuild(meta)) return false;
-    const key = `${meta.version}-r${meta.revision}-${meta.buildId || ''}`;
+    const key = `${meta.version}-${meta.buildId || ''}`;
     if (lastNotifiedBuild === key) return true;
     lastNotifiedBuild = key;
     pendingUpdateMeta = meta;
@@ -902,7 +1060,7 @@
       if (!lastNotifiedBuild) {
         lastNotifiedBuild = 'pending-worker';
         pendingUpdateRegistration = registration;
-        showUpdateNotice({ version: APP_VERSION, revision: APP_REVISION + 1, buildLabel: '新しいアプリファイル（版情報は未取得）', releaseNotes: ['新しいアプリファイルを取得しました。公開版番号や更新内容は、通信可能な状態で「更新を確認」から再確認してください。'] }, true);
+        showUpdateNotice({ version: APP_VERSION, revision: 0, buildLabel: '新しいアプリファイル（版情報は未取得）', releaseNotes: ['新しいアプリファイルを取得しました。公開版番号や更新内容は、通信可能な状態で「更新を確認」から再確認してください。'] }, true);
       }
     }
   }
@@ -918,7 +1076,7 @@
       // Service Worker待機版がない場合でも、旧シェルキャッシュを避けて公開済みファイルを再取得します。
       await clearApplicationCaches();
       const url = new URL(location.href);
-      url.searchParams.set('app-refresh', `${pendingUpdateMeta?.version || APP_VERSION}-r${pendingUpdateMeta?.revision || APP_REVISION}-${Date.now()}`);
+      url.searchParams.set('app-refresh', `${pendingUpdateMeta?.version || APP_VERSION}-${pendingUpdateMeta?.buildId || 'update'}-${Date.now()}`);
       location.replace(url.href);
     } catch (error) {
       console.error('Update activation failed:', error);
@@ -1085,7 +1243,7 @@
       try{
         const published=await fetchPublishedVersion();
         const versionOrder=compareVersions(published.version,APP_VERSION);
-        const revisionOrder=versionOrder===0?Math.sign(published.revision-APP_REVISION):0;
+        const revisionOrder=versionOrder===0?Math.sign(published.revision || 0):0;
         if(versionOrder<0||(versionOrder===0&&revisionOrder<0)) throw new Error(`公開側（${describeBuild(published)}）が端末側より古い状態です。`);
         const hasUpdate=versionOrder>0||(versionOrder===0&&revisionOrder>0)||(versionOrder===0&&revisionOrder===0&&!!published.buildId&&published.buildId!==APP_BUILD_ID);
         let registration=swRegistration;
@@ -1120,26 +1278,31 @@
     ui.loginForm.addEventListener('submit', authenticate);
     $('chooseQuizBtn').addEventListener('click', () => selectMode('quiz'));
     $('chooseFlashBtn').addEventListener('click', () => selectMode('flash'));
-    $('changeModeBtn').addEventListener('click', () => navigateBack('mode'));
+    $('changeModeBtn').addEventListener('click', () => {
+      selectedMode = null;
+      setScreen('mode');
+      saveRoute({ page: 'mode' }, true);
+    });
     $('startModeBtn').addEventListener('click', launchMode);
     ui.resumeModeBtn.addEventListener('click', resumeSelectedSession);
+    ui.clearPausedSessionBtn.addEventListener('click', clearPausedSession);
     ui.dataFilesInput.addEventListener('change', () => {
-        const incoming = [...(ui.dataFilesInput.files || [])];
+      const incoming = [...(ui.dataFilesInput.files || [])];
       for (const file of incoming) {
         // CSV・XLSX・PDFを拡張子で判定し、MIMEが空の端末にも対応します。
         if (!/\.(csv|xlsx|pdf)$/i.test(file.name)) continue;
         const key = fileIdentity(file);
-        if (!uploadedDataFiles.some(entry => entry.key === key)) uploadedDataFiles.push({ key, file });
+        if (!uploadedDataFiles.some(entry => entry.key === key)) uploadedDataFiles.push({ key, file, selected: true });
       }
-      if (!selectedUploadedFileKey && uploadedDataFiles.length) selectedUploadedFileKey = uploadedDataFiles[0].key;
       const acceptedCount = incoming.filter(file => /\.(csv|xlsx|pdf)$/i.test(file.name)).length;
       if (incoming.length && acceptedCount === 0) ui.selectedFileStatus.textContent = '医薬品データは .csv・.xlsx・.pdf ファイルのみ選択できます。';
       else if (incoming.length > acceptedCount) ui.selectedFileStatus.textContent = `${acceptedCount}件を追加しました。対象外の形式は除外しました。`;
-      else ui.selectedFileStatus.textContent = uploadedDataFiles.length ? `${uploadedDataFiles.length}個のCSV・XLSX・PDFファイルを読み込み候補に追加しました。` : '';
+      else if (acceptedCount) ui.selectedFileStatus.textContent = `${acceptedCount}件を読み込み候補に追加しました。チェックで読み込むファイルを選択できます。`;
       ui.dataFilesInput.value = '';
       renderUploadedFiles();
     });
     $('loadDataBtn').addEventListener('click', importSelectedDataFile);
+    ui.deleteSelectedDataSetsBtn.addEventListener('click', deleteSelectedDataSets);
     ui.sharedDataInput.addEventListener('input', () => { persistSettings(); updateDataStatus(); });
     ui.patternList.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => { persistSettings(); if (framesReady.quiz || framesReady.flash) setSetupInFrames(); }));
     ui.bookmarkedOnly.addEventListener('change', () => { ui.flashBookmarkSelection.classList.toggle('hidden', !ui.bookmarkedOnly.checked); persistSettings(); });
@@ -1178,16 +1341,19 @@
     $('logoutBtn').addEventListener('click', logout);
   }
   function clearMedicineData() {
-    // 入力済みデータの唯一の永続保存値を消去し、両iframeのメモリ状態・件数表示も明示的にリセット。
+    // 入力データ一式のみを消去し、学習履歴・誤答・ブックマーク・設定は保持。
     ui.sharedDataInput.value = '';
     uploadedDataFiles = [];
-    selectedUploadedFileKey = '';
+    loadedDataSets = [];
+    deleteTargetDataSetIds.clear();
     ui.dataFilesInput.value = '';
     ui.selectedFileStatus.textContent = '入力済みの医薬品データと件数表示を削除しました。学習履歴・誤答・ブックマークは保持しています。';
     const settings = window.AppDB.getSettings();
     settings.dataText = '';
+    settings.dataSets = [];
     window.AppDB.saveSettings(settings);
     renderUploadedFiles();
+    renderLoadedDataSets();
     for (const [mode, frame] of [['quiz', ui.quizFrame], ['flash', ui.flashFrame]]) {
       try {
         const bridge = framesReady[mode] && frame?.contentWindow?.appBridge;

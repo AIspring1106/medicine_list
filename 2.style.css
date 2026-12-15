@@ -92,3 +92,26 @@ textarea{width:100%;min-height:210px;resize:vertical;border:1px solid #cbd9ea;bo
 
 /* revision 8: resume action visibility */
 #resumeModeBtn[hidden]{display:none!important}
+
+
+/* v1.2.8: visible imported-data status and per-file dataset controls */
+.dataLoadSummary{
+  display:flex;flex-direction:column;gap:5px;margin:12px 0;padding:14px 16px;
+  border:2px solid #2563eb;border-radius:13px;background:#eff6ff;color:#172554;
+}
+.dataCountStatus{font-size:1.08rem;line-height:1.45;font-weight:900;letter-spacing:.01em}
+.dataCountStatus.hasData{font-size:1.15rem;color:#123e8a}
+.dataSourceStatus{font-size:.85rem;line-height:1.55;overflow-wrap:anywhere;color:#334155}
+.sectionCaption{display:block;font-size:.9rem;font-weight:800;color:var(--text)}
+.uploadedFilesSection,.loadedDataSection{margin-top:12px}
+.uploadedFileRow label{align-items:center}
+.uploadedFileRow label input[type="checkbox"]{flex:0 0 auto;margin-top:3px}
+.loadedDataSetRow{align-items:center}
+.loadedDataSetRow > label:first-child{min-width:0}
+.loadedDataSetRow .deleteDataSetToggle{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;white-space:nowrap;color:#a12525;font-weight:700}
+.loadedDataSetRow .deleteDataSetToggle input{margin:0}
+.loadedDataActions{margin-top:8px;flex-wrap:wrap}
+.loadedDataActions .btn{flex:1 1 auto}
+.resumeModeInfo{margin:8px 0 4px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#334155;font-size:.86rem;line-height:1.55}
+.resumeModeInfo[hidden]{display:none!important}
+#clearPausedSessionBtn[hidden]{display:none!important}

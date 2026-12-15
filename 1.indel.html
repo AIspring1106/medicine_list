@@ -4,22 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0ea5e9">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="医薬品リスト v1.2.7">
+  <meta name="apple-mobile-web-app-title" content="医薬品リスト v1.2.8">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./2.style.css">
-  <title>医薬品リスト v1.2.7</title>
+  <title>医薬品リスト v1.2.8</title>
 </head>
 <body>
 <div class="app">
   <section id="loginScreen" class="screen active">
     <div class="card loginCard">
       <div class="brand">
-        <h1>医薬品リスト v1.2.7</h1>
+        <h1>医薬品リスト v1.2.8</h1>
         <p>医薬品クイズ・暗記カード 統合版</p>
       </div>
       <p class="publicAppDescription">学内の学生の学習向上を目的とした学習用アプリです。医薬品の販売名・一般名・薬効を使った入力式クイズと暗記カードを利用できます。</p>
@@ -65,7 +66,7 @@
   <div id="workspace" class="hidden">
     <header>
       <div class="brand">
-        <h1>医薬品リスト v1.2.7</h1>
+        <h1>医薬品リスト v1.2.8</h1>
         <p>医薬品クイズ・暗記カード 統合版</p>
       </div>
       <div class="headerActions">
@@ -83,7 +84,8 @@
         </div>
         <div class="updateArea">
           <div class="row"><button class="btn secondary small" id="updateBtn" type="button" title="公開先の最新版を確認し、必要な更新を適用します">更新を確認</button><button class="btn secondary small" id="notificationPermissionBtn" type="button">通知を有効にする</button></div>
-          <p id="updateHelp" class="footerNote" role="status">更新確認にはインターネット接続が必要です。公開版番号と更新内容を確認し、新しいアプリファイルが取得できた場合に適用できます。通常の更新で端末内の設定・ブックマーク・学習履歴を削除する必要はありません。</p>
+          <p class="footerNote">通知を有効にすると、GitHubで更新がCommitされた後にお知らせが届きます。アプリを閉じていても更新情報に気づけるため、更新の見落としを減らせます（管理者側のPush通知設定と端末の通知許可が必要です）。</p>
+          <p id="updateHelp" class="footerNote" role="status">更新確認にはインターネット接続が必要です。GitHubへのCommit後、通知サービスから購読端末へ更新案内を自動配信します。端末内の設定・ブックマーク・学習履歴は通常の更新で保持されます。</p>
         </div>
       </div>
       <div class="grid">
@@ -111,15 +113,28 @@
             <p class="sub">1. CSV・XLSX・PDFのいずれかを選択してください。</p>
             <p class="sub">2. 列順は <strong>A列：販売名 ／ B列：一般名 ／ C列：薬効</strong> です。</p>
             <p class="sub">3. CSV・XLSXは1行目を見出しとして除外し、2行目から読み込みます。PDFは文字選択可能な表を読み込みます。</p>
-            <p class="sub">4. ファイルを一覧から選び、「選択したファイルを読み込む」を押してください。</p>
+            <p class="sub">4. 読み込みたいファイルをチェックして、「チェックしたファイルを読み込む」を押してください。複数ファイルを同時に取り込めます。</p>
           </div>
           <input id="dataFilesInput" class="fileInput" type="file" accept=".csv,.xlsx,.pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf" multiple>
           <p class="tiny">データは端末内で解析します。XLSXは先頭シート、PDFは全ページが対象です。PDFは同じ列配置の文字選択可能な3列表に対応し、スキャン画像のみのPDFは読み込めません。PDF解析ライブラリの初回取得にはインターネット接続が必要です。</p>
-          <div id="uploadedFilesList" class="uploadedFilesList" aria-live="polite"><div class="muted">ファイルはまだ追加されていません。</div></div>
+          <div class="uploadedFilesSection">
+            <b class="sectionCaption">読み込み候補ファイル</b>
+            <div id="uploadedFilesList" class="uploadedFilesList" aria-live="polite"><div class="muted">ファイルはまだ追加されていません。</div></div>
+          </div>
           <div class="row status">
-            <span class="muted" id="loadStatus">未読み込み</span>
-            <button class="btn secondary" id="loadDataBtn" type="button" disabled>選択したファイルを読み込む</button>
-            <button class="btn danger" id="clearInputDataBtn" type="button">入力済みデータを削除</button>
+            <button class="btn secondary" id="loadDataBtn" type="button" disabled>チェックしたファイルを読み込む</button>
+          </div>
+          <div class="dataLoadSummary" aria-live="polite">
+            <strong id="loadStatus" class="dataCountStatus">未読み込み</strong>
+            <span id="dataSourceStatus" class="dataSourceStatus">取り込み元：なし</span>
+          </div>
+          <div class="loadedDataSection">
+            <div class="spaced"><b class="sectionCaption">入力済みデータ（使用するデータを選択）</b><span class="tiny">使用チェックを外すと出題対象から除外されます。</span></div>
+            <div id="loadedDataSetsList" class="uploadedFilesList" aria-live="polite"><div class="muted">入力済みデータはありません。</div></div>
+            <div class="row loadedDataActions">
+              <button class="btn danger" id="deleteSelectedDataSetsBtn" type="button" disabled>選択した入力データを削除</button>
+              <button class="btn secondary" id="clearInputDataBtn" type="button">すべて削除</button>
+            </div>
           </div>
           <p id="selectedFileStatus" class="tiny" role="status"></p>
           <textarea id="sharedDataInput" hidden aria-hidden="true"></textarea>
@@ -166,7 +181,12 @@
             </div>
           </div>
           <div class="divider"></div>
-          <button class="btn success" id="startModeBtn" type="button" style="width:100%">学習を開始</button>
+          <div class="row" style="margin-top:12px">
+            <button class="btn success" id="startModeBtn" type="button" style="flex:1">学習を開始</button>
+            <button class="btn secondary" id="resumeModeBtn" type="button" style="flex:1" hidden>中断したセッションを再開</button>
+          </div>
+          <p id="resumeModeInfo" class="resumeModeInfo" hidden></p>
+          <div class="row"><button class="btn danger small" id="clearPausedSessionBtn" type="button" hidden>中断データを削除</button></div>
           <p class="footerNote">重複するデータ行は自動で除外されます。このアプリは学習補助用です。</p>
         </div>
       </div>

@@ -1,14 +1,13 @@
-/* 医薬品リスト v1.2.7 / revision 9 */
-const APP_VERSION='1.2.7';
-const APP_REVISION=9;
-const APP_BUILD_ID='r9-no-maintenance-pages-notify-icon-20261118';
+/* 医薬品リスト v1.2.8 */
+const APP_VERSION='1.2.8';
+const APP_BUILD_ID='v1.2.8-multi-data-session-controls-20261215';
 const CACHE_PREFIX='medicine-learning-pwa-';
-const CACHE_NAME=`${CACHE_PREFIX}v${APP_VERSION}-r${APP_REVISION}-${APP_BUILD_ID}`;
+const CACHE_NAME=`${CACHE_PREFIX}v${APP_VERSION}-${APP_BUILD_ID}`;
 try{importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');}catch(error){console.warn('OneSignal worker extension unavailable; PWA cache remains active.',error);}
 const CORE_ASSETS=[
  './','./index.html','./1.indel.html','./2.style.css','./3.app.js','./database.js',
  './data/config.js','./csv-reader.js','./xlsx-reader.js','./pdf-reader.js','./data/medicines.json','./data/questions.json','./data/flashcards.json',
- './manifest.json','./version.json','./privacy-policy.html','./terms-of-service.html','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png','./icons/apple-touch-icon.png','./icons/notification-badge-96.png',
+ './manifest.json','./version.json','./maintenance.json','./maintenance.html','./privacy-policy.html','./terms-of-service.html','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png','./icons/apple-touch-icon.png','./icons/notification-badge-96.png',
  './modules/quiz-app.html','./modules/quiz.css','./modules/quiz.js',
  './modules/flashcard-app.html','./modules/flashcards.css','./modules/flashcards.js'
 ];
